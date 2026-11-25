@@ -30,6 +30,7 @@ def main():
         print("App Version:", app_version)
 
     episodes = []
+    episodes_json = "[]"
 
     #
     # always fetch RSS feed to get the latest episodes
@@ -68,71 +69,70 @@ def main():
     #
 
     r = requests.get("https://musicforprogramming.net/latest/")
-    client_script_start = r.text.find("/client/client")
-    client_script_end = r.text[client_script_start:].find('";s.type')
-    #print("client_script_start/end: ", client_script_start, client_script_end)
-    cur_client_script = r.text[client_script_start:client_script_start + client_script_end]
-    #print("Current client script:", cur_client_script)
+    
+    #
+    # fetch episode data from client script that has the following pattern:    
+    # "/client/client.[a-z0-9]*.js"
+    #
+    match = re.search(r"\"(/client/client.[a-z0-9]*.js)\"", r.text)
+    cur_client_script = match.group(1) if match is not None else None
+    
+    if cur_client_script:
+        r = requests.get("https://musicforprogramming.net" + cur_client_script)
+        data = r.text
+        #print(data)
 
-    r = requests.get("https://musicforprogramming.net" + cur_client_script)
-    data = r.text
-    #print(data)
-    json_start = data.find("const ne")
-    json_end = data.find("const re")
-    #print(json_start, json_end)
-    json_data = data[json_start:json_end].replace("const ne = [", "").replace("];", "")
-    #print(json_data)
+        json_data_regex = r"\\{(.*?)\\}"
+        links_regex = r',"links:.*$'
+        links_http_regex = r'">(.*?)</a>'
 
-    json_data_regex = r"\{(.*?)\}"
+        json_objects = [o for o in re.findall(json_data_regex, data) if 'type:"episode"' in o]
+        n = len(json_objects)
+        print("num json object: ", n)
 
-    links_regex = r',"links:.*$'
-    links_http_regex = r'">(.*?)</a>'
+        for json_obj in json_objects:
+            #print(json_obj)
+            #print("\n")
+            scrubbed = json_obj.replace("\",", "\",\"") \
+            .replace(":\"", "\":\"") \
+            .replace("slug\":", "{\"slug\":") \
+            .replace(",\"order:", ",\"order\":") \
+            .replace(",title\"", ",\"title\"") \
+            .replace("special:!0", "special\":\"!0") \
+            .replace("!0,file", "!0\",\"file")
+            print(scrubbed)    
 
-    json_objects = [o for o in re.findall(json_data_regex, json_data) if 'type:"episode"' in o]
+            links_removed = re.sub(links_regex, " }", scrubbed)
+            #print(links_removed)
 
-    n = len(json_objects)
+            tracklist_start = links_removed.find('"tracklist":"')
+            tracklist_end = links_removed.find('" }')
+            #print(tracklist_start, tracklist_end)
 
-    for json_obj in json_objects:
-        scrubbed = json_obj.replace("\",", "\",\"") \
-        .replace(":\"", "\":\"") \
-        .replace("{slug", "{\"slug") \
-        .replace(",\"order:", ",\"order\":") \
-        .replace(",title\"", ",\"title\"") \
-        .replace("special:!0", "special\":\"!0") \
-        .replace("!0,file", "!0\",\"file")
-        print(scrubbed)    
+            tracks = links_removed[tracklist_start:tracklist_end] \
+                .replace('"tracklist":"', '') \
+                .replace('\\n', '') \
+                .replace('\\t', '') \
+                .strip() \
+                .split('<br>')[:-1]
+            
+            print("Tracks:", tracks)
 
-        links_removed = re.sub(links_regex, " }", scrubbed)
-        print(links_removed)
+            link_matches = re.findall(links_http_regex, scrubbed[scrubbed.find('"links:'):])
+            for link in link_matches:        
+                print("Link:", link)
 
-        tracklist_start = links_removed.find('"tracklist":"')
-        tracklist_end = links_removed.find('" }')
-        print(tracklist_start, tracklist_end)
+            episode = episodes[n - 1]
+            episode.tracks = json.dumps(tracks)
+            episode.links = json.dumps(link_matches)
 
-        tracks = links_removed[tracklist_start:tracklist_end] \
-        .replace('"tracklist":"', '') \
-        .replace('\\n', '') \
-        .replace('\\t', '') \
-        .strip() \
-        .split('<br>')[:-1]
-        
-        print("Tracks:", tracks)
+            n -= 1
 
-        link_matches = re.findall(links_http_regex, scrubbed[scrubbed.find('"links:'):])
-        for link in link_matches:        
-            print("Link:", link)
+            print("\n\n")
 
-        episode = episodes[n - 1]
-        episode.tracks = json.dumps(tracks)
-        episode.links = json.dumps(link_matches)
+        episodes_json = json.dumps([episode.__dict__ for episode in episodes], indent=4)
+        print("Episodes JSON:", episodes_json)
 
-        n -= 1
-
-        print("\n\n")
-
-
-    episodes_json = json.dumps([episode.__dict__ for episode in episodes], indent=4)
-    print("Episodes JSON:", episodes_json)
 
     if not args.debug:
         with open("public/episodes.json", "w") as f:

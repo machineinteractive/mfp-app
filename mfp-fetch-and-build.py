@@ -82,13 +82,14 @@ def main():
         data = r.text
         #print(data)
 
-        json_data_regex = r"\\{(.*?)\\}"
+        json_data_regex = r'\{(.*?)\}'
         links_regex = r',"links:.*$'
         links_http_regex = r'">(.*?)</a>'
+        #print(re.findall(json_data_regex, data))
 
         json_objects = [o for o in re.findall(json_data_regex, data) if 'type:"episode"' in o]
         n = len(json_objects)
-        print("num json object: ", n)
+        #print("num json object: ", n)
 
         for json_obj in json_objects:
             #print(json_obj)
